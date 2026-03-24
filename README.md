@@ -1,56 +1,82 @@
-# 🛡️ Projets Data Assurances : Tarification IARD 🚗📊
+# Tarification IARD — Modélisation Fréquence-Sévérité
 
----
+Projet de tarification en assurance automobile (IARD) basé sur la méthode actuarielle standard Fréquence × Sévérité, appliquée aux données OpenML **freMTPL2freq** (id 41214) et **freMTPL2sev** (id 41215).
 
-### 📚 DOCUMENTATION DU JEU DE DONNÉES : `freMTPL2`
+## Objectif
 
-#### 1️⃣ Identification & Composantes 🆔
+Estimer la **Prime Pure** individuelle :
 
-Ce jeu de données est le standard "or" 🥇 pour la modélisation de la responsabilité civile automobile en France.
+$$\text{Prime Pure} = \mathbb{E}[\text{Fréquence} \mid X] \times \mathbb{E}[\text{Sévérité} \mid X]$$
 
-| Élément | Détails et Identifiants |
-| :--- | :--- |
-| **🏷️ Nom Officiel** | **`freMTPL2`** (French Motor Third-Party Liability) |
-| **📉 Données "Freq"** | `freMTPL2freq` (OpenML ID: 41214) <br> *→ Focus : Combien d'accidents ?* |
-| **💰 Données "Sev"** | `freMTPL2sev` (OpenML ID: 41215) <br> *→ Focus : Combien ça coûte ?* |
-| **🏛️ Source** | Package R `CASdatasets` / Repository OpenML. |
+## Structure du projet
 
----
+```
+iard-tarification/
+├── data/
+│   ├── raw/          # données OpenML brutes (ne jamais modifier)
+│   └── processed/    # données nettoyées/transformées
+├── notebooks/
+│   ├── 01_exploration.ipynb      # EDA, qualité, bivariées, corrélations
+│   ├── 02_clustering.ipynb       # K-Means / GMM — profils de risque
+│   └── 03_glm_tarification.ipynb # ZIP, ZINB, Tweedie, GLM Gamma, Prime Pure
+├── src/
+│   ├── __init__.py
+│   ├── data.py           # chargement OpenML et renommage
+│   ├── preprocessing.py  # feature engineering, tranches d'âge, matrices X/y
+│   ├── clustering.py     # K-Means, GMM, profils de clusters
+│   └── glm.py            # modèles fréquence et sévérité, prime pure
+├── outputs/              # résultats, graphiques, primes exportées
+├── requirements.txt
+└── README.md
+```
 
-#### 2️⃣ Origine & Fiabilité 🏢
+## Données
 
-C'est du **concret**. Nous ne travaillons pas sur des données synthétiques, mais sur le reflet d'un vrai portefeuille d'assurance.
+| Base            | OpenML ID | Contenu                            |
+|-----------------|-----------|------------------------------------|
+| freMTPL2freq    | 41214     | 678 013 contrats, facteurs de risque |
+| freMTPL2sev     | 41215     | 26 639 sinistres avec montants      |
 
-> **⚠️ Note sur la confidentialité 🕵️‍♂️**
->
-> Les données proviennent d'un **grand assureur privé français** 🇫🇷. Bien qu'authentiques, elles sont **strictement anonymisées** et les dates exactes ont été masquées pour protéger le secret industriel.
+Les données sont chargées automatiquement via `sklearn.datasets.fetch_openml` — aucun téléchargement manuel n'est nécessaire.
 
-* ✅ **Statut :** Données réelles (Portefeuille authentique).
-* 🔒 **Sécurité :** Source anonymisée.
+## Modèles implémentés
 
----
+| Étape       | Modèle                          | Librairie     |
+|-------------|---------------------------------|---------------|
+| Fréquence   | ZIP (Zero-Inflated Poisson)     | statsmodels   |
+| Fréquence   | ZINB (Zero-Inflated Neg. Binom) | statsmodels   |
+| Fréquence   | GLM Tweedie                     | statsmodels   |
+| Sévérité    | GLM Gamma (lien log)            | statsmodels   |
+| Clustering  | K-Means                         | scikit-learn  |
+| Clustering  | Gaussian Mixture Model (GMM)    | scikit-learn  |
 
-#### 3️⃣ Domaine d'application & Architecture 🎯
+## Résultats clés
 
-L'objectif est de construire le cœur du réacteur d'une compagnie d'assurance : **le modèle de tarification (Prime Pure)**.
+- Fréquence de sinistres : **~4%**
+- Modèle de fréquence retenu : **ZINB** (meilleur AIC)
+- Modèle de sévérité : **GLM Gamma**
+- Variable la plus discriminante : **Bonus-Malus**
 
-* **🚗 Branche :** Assurance Automobile - Responsabilité Civile (RC) 💥.
-* **🧠 Usage :** Modélisation actuarielle avancée (GLM, GBM, Forêts Aléatoires...).
+## Installation
 
----
+```bash
+pip install -r requirements.txt
+```
 
-### ⚖️ Le Cœur du Modèle Actuariel : L'approche "Freq x Sev"
+## Utilisation rapide
 
-Pour obtenir la prime pure, nous devons modéliser conjointement deux phénomènes distincts. C'est l'équilibre classique de l'actuariat :
+```python
+from src import load_all, prepare_features, build_XY_frequence
+from src.glm import fit_zinb, fit_gamma_severite, compute_prime_pure
 
-<div align="center">
+df_contrats, df_sinistres, df_severite = load_all()
+df_contrats = prepare_features(df_contrats)
+X, y = build_XY_frequence(df_contrats)
+model = fit_zinb(X, y)
+```
 
-| **Phénomène** | **Question posée** | **Loi de Probabilité typique** |
-| :---: | :--- | :---: |
-| **1. Fréquence** 📉 | *"Est-ce que le client va avoir un accident ?"* | Loi de Poisson 🐟 ($P(\lambda)$) |
-| **❌ FOIS ❌** | | |
-| **2. Sévérité** 💸 | *"Si oui, combien ça va coûter ?"* | Loi Gamma ($\Gamma$) ou Lognormale |
-| **⬇️ ÉGALE ⬇️** | | |
-| **PRIME PURE** 🎯 | *"Le juste prix du risque."* | (Espérance du coût total) |
+## Auteur
 
-</div>
+**Abdoul Barik ASSOUMANA**  
+Master 2 Économétrie & Statistiques — ISFA, Lyon  
+[LinkedIn](https://www.linkedin.com/in/abdoul-barik-assoumana-601a35291/) | [GitHub](https://github.com/Assoumana-Kalme-Anza-Abdoul-Barik)
